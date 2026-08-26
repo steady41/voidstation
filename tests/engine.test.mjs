@@ -278,3 +278,165 @@ test('_sampleBounds swaps the trim window under reverse', () => {
   // Same trim measured from the tail of the audio.
   assert.deepEqual(e._sampleBounds(e.tracks[0]), { start: 7, end: 9 });
 });
+
+test('master bus setters clamp and persist', async () => {
+  const e = fresh();
+  e.setMasterVolume(2); // clamped high
+  assert.equal(e.masterVolume, 1);
+  e.setMasterVolume(-0.5); // clamped low
+  assert.equal(e.masterVolume, 0);
+  e.setLimiterThreshold(-99);
+  assert.equal(e.limiterThreshold, -40);
+
+  e.setMasterVolume(0.9);
+  e.setLimiterEnabled(true);
+  e.setLimiterThreshold(-3);
+  const state = JSON.parse(JSON.stringify(e.serialize()));
+  const e2 = fresh();
+  await e2.deserialize(state);
+  assert.equal(e2.masterVolume, 0.9);
+  assert.equal(e2.limiterEnabled, true);
+  assert.equal(e2.limiterThreshold, -3);
+});
+
+test('metronome toggle persists as a session preference', async () => {
+  const e = fresh();
+  assert.equal(e.metronome, false);
+  e.toggleMetronome();
+  assert.equal(e.metronome, true);
+  const state = JSON.parse(JSON.stringify(e.serialize()));
+  const e2 = fresh();
+  await e2.deserialize(state);
+  assert.equal(e2.metronome, true);
+});
+
+test('setLoopRegion keeps at least one bar and orders start < end', () => {
+  const e = fresh();
+  e.setLoopRegion(5, 5); // empty range -> collapses to a single bar
+  assert.deepEqual([e.loopStart, e.loopEnd], [4, 5]);
+  e.setLoopRegion(8, 3); // inverted -> start clamps below end
+  assert.deepEqual([e.loopStart, e.loopEnd], [2, 3]);
+});
+
+test('assigning a clip beyond the loop end extends the region', () => {
+  const e = fresh();
+  for (let b = 0; b < 4; b++) e.playlist[b] = 0;
+  e.loopEnabled = true;
+  const before = e.loopEnd;
+  e.setPlaylistCell(9, 0);
+  assert.equal(e.loopEnd, Math.max(before, 10));
+});
+
+test('shiftTrackPattern rotates steps and their accents together', () => {
+  const e = fresh();
+  e.toggleStep(0, 15);
+  e.setStepVelocity(0, 15, 0.45);
+  e.shiftTrackPattern(0, 1); // last step wraps to the front
+  assert.equal(e.tracks[0].pattern[0], true);
+  assert.equal(e.tracks[0].pattern[15], false);
+  assert.equal(e.tracks[0].velocity[0], 0.45);
+  e.shiftTrackPattern(0, -1); // and back
+  assert.equal(e.tracks[0].pattern[15], true);
+  assert.equal(e.tracks[0].velocity[15], 0.45);
+});
+
+test('randomizeTrackAccents only touches active steps', () => {
+  const e = fresh();
+  const levels = [1, 0.7, 0.45];
+  e.toggleStep(0, 2);
+  e.toggleStep(0, 7);
+  e.randomizeTrackAccents(0);
+  for (let s = 0; s < 16; s++) {
+    if (s === 2 || s === 7) {
+      assert.ok(levels.includes(e.tracks[0].velocity[s]), `step ${s} got a valid accent`);
+    } else {
+      assert.equal(e.tracks[0].velocity[s], 1, `inactive step ${s} stays default`);
+    }
+  }
+});
+
+test('_stepSourceForBar follows the playlist or falls back to the live pattern', () => {
+  const e = fresh();
+  // Empty playlist: the live track data IS the source.
+  assert.equal(e._stepSourceForBar(1, 3), e.tracks[1]);
+
+  e.addPattern(); // P2 current; make it distinctive
+  e.toggleStep(0, 6);
+  e.switchPattern(0);
+  e.setPlaylistCell(2, 1); // bar 2 plays P2
+  assert.equal(e._stepSourceForBar(0, 2).pattern[6], true);
+  assert.equal(e._stepSourceForBar(0, 0), null); // unarranged slot -> silence
+});
+
+test('v1 legacy projects wrap per-track pattern/pianoGrid into one pattern', async () => {
+  const e = fresh();
+  await e.deserialize({
+    version: 2,
+    bpm: 96,
+    tracks: [
+      { name: 'Kick', pattern: [true, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false] },
+      { name: 'Snare', pianoGrid: [[], [], [], [], [], [], [], [], [], [], [], [1, 2]] },
+    ],
+    currentPatternIndex: 0,
+    playlist: [],
+  });
+  assert.equal(e.patterns.length, 1);
+  assert.equal(e.tracks[0].pattern[0], true);
+  assert.equal(e.tracks[1].pianoGrid[11][0], 1);
+  assert.equal(e.bpm, 96);
+});
+
+test('insert effect chains survive a serialize/deserialize round-trip', async () => {
+  const e = fresh();
+  e.addEffect(0, 'reverb');
+  e.addEffect(0, 'delay');
+  e.setEffectParam(0, 0, 'mix', 0.55);
+  e.setEffectParam(0, 1, 'feedback', 0.6);
+  e.moveEffect(0, 1, 0); // delay first now
+
+  const state = JSON.parse(JSON.stringify(e.serialize()));
+  const e2 = fresh();
+  await e2.deserialize(state);
+  const fx = e2.tracks[0].effects;
+  assert.equal(fx.length, 2);
+  assert.equal(fx[0].type, 'delay');
+  assert.equal(fx[0].feedback, 0.6);
+  assert.equal(fx[1].type, 'reverb');
+  assert.equal(fx[1].mix, 0.55);
+});
+
+test('clearProject resets transport state to factory defaults', async () => {
+  const e = fresh();
+  e.setBpm(180);
+  e.setSwing(0.8);
+  e.setMasterVolume(0.3);
+  e.setLimiterEnabled(true);
+  e.toggleStep(0, 0);
+  e.addPattern();
+  e.setPlaylistCell(0, 1);
+
+  e.clearProject();
+  assert.equal(e.bpm, 124);
+  assert.equal(e.swing, 0);
+  assert.equal(e.masterVolume, 0.8);
+  assert.equal(e.limiterEnabled, false);
+  assert.equal(e.patterns.length, 1);
+  assert.equal(e.playlist.length, 0);
+  assert.equal(e.tracks[0].pattern[0], false);
+});
+
+test('mute forces silence even under solo, solo isolates other tracks', () => {
+  const e = fresh();
+  // Solo track 0: everyone else is silent.
+  e.toggleSolo(0);
+  assert.equal(e._effectiveVolume(0), e.tracks[0].volume);
+  assert.equal(e._effectiveVolume(1), 0);
+  // Muting the soloed track still silences it.
+  e.toggleMute(0);
+  assert.equal(e._effectiveVolume(0), 0);
+  // No solo: mute alone silences.
+  e.toggleSolo(0);
+  assert.equal(e._effectiveVolume(1), e.tracks[1].volume);
+  e.toggleMute(1);
+  assert.equal(e._effectiveVolume(1), 0);
+});
