@@ -13,6 +13,7 @@ zoom with `Ctrl`+wheel, and arrange a full track: 16-step sequencing,
 piano-roll notes, per-track reverb/delay/EQ, a synth editor (waveform +
 ADSR), sample trimming and pitch, loop regions, swing/groove, a master bus
 with limiter, WAV + stem export, computer-keyboard / Web MIDI live input,
+a MODULES dock for arranging the studio wall, sample trim/reverse/pitch,
 and gesture-based undo/redo.
 
 The old UI is archived in git tag `legacy-vscode-ui`.
@@ -35,6 +36,13 @@ The main interface is a canvas-style "studio room": a large world
 (3400×2800) with absolutely-positioned hardware modules you can drag by
 their brushed-metal headers. Pan with native scroll, zoom with
 `Ctrl`+wheel (or the HUD `— / % / + / ⌂` buttons).
+
+Every module is also listed in the **MODULES dock** — a slide-out sidebar on
+the left edge (`MODULES` tab or the HUD `▤` button). Drag a chip onto the
+wall to place its module, drag an on-wall chip to relocate it, click a chip
+to auto-pan to it, and use the `⏏` button in a header to put a unit away.
+Double-clicking a header collapses/expands the body; docked/collapsed state
+persists with the wall layout (`voidstation-wall-v1`).
 
 Modules (one feature = one file in `src/ui/`):
 
@@ -60,7 +68,8 @@ Module positions persist across reloads (`voidstation-wall-v1`).
   delay (feedback loop), 3-band EQ (lowshelf 250 Hz / peaking 1 kHz / highshelf
   4 kHz) — per-track, live and in export.
 - **Samples**: load a sample per track, canvas waveform with draggable
-  start/end trim handles, preview by clicking the wave.
+  start/end trim handles, preview by clicking the wave, tape-style pitch
+  (-24..+12 semitones) and a REVERSE toggle.
 - **Velocity accents**: each sequencer step carries a velocity (1.0 / 0.7 /
   0.45). Right-click (or `Shift`+click) an active pad to cycle its accent;
   dimmer pads play softer. Applied to both sample triggers and synth notes,
@@ -123,7 +132,7 @@ src/ui/keys.ts          — live controller: computer keyboard + Web MIDI
 src/ui/app.ts           — assembly: engine + wall + modules + wiring
 tests/                  — node:test suites (headless engine + WAV encoder)
                         run via `npm test` against the compiled dist/
-src/styles/            — theme/base/racks/topbar/transport/drawer/sequencer/pianoroll/playlist/mixer/fx/sampler/instrument/master
+src/styles/            — theme/base/racks/topbar/transport/drawer/sequencer/pianoroll/playlist/mixer/fx/sampler/instrument/master/keys/dock
 ```
 
 `dist/` (compiled JS) and `node_modules/` are git-ignored; the engine
