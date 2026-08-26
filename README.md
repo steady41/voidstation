@@ -66,7 +66,8 @@ Module positions persist across reloads (`voidstation-wall-v1`).
   scheduling, BPM, offline render to WAV export.
 - **Effects**: reverb (ConvolverNode + procedural stereo IR, Room/Hall/Plate),
   delay (feedback loop), 3-band EQ (lowshelf 250 Hz / peaking 1 kHz / highshelf
-  4 kHz) — per-track, live and in export.
+  4 kHz) — per-track, live and in export. Reorder the insert chain by
+  dragging an effect's name; the ▲▼ buttons still work.
 - **Samples**: load a sample per track, canvas waveform with draggable
   start/end trim handles, preview by clicking the wave, tape-style pitch
   (-24..+12 semitones) and a REVERSE toggle.
