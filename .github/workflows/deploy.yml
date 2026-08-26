@@ -41,7 +41,7 @@ jobs:
       - name: Prepare dist for Pages
         run: |
           cp index.html dist/
-          sed -i 's|src/styles/|styles/|g; s|src/main.js|main.js|' dist/index.html
+          sed -i 's|src/styles/|styles/|g; s|dist/main.js|main.js|' dist/index.html
           cp -r src/styles dist/
 
       - name: Upload artifact

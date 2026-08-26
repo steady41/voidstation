@@ -1292,7 +1292,7 @@ export class AudioEngine {
       patterns = [{
         name: 'Pattern 1',
         tracks: this.tracks.map((_, i) => {
-          const saved = state.tracks[i];
+          const saved = state.tracks[i] ?? {};
           return {
             pattern: Array.isArray(saved.pattern) ? [...saved.pattern] : new Array(16).fill(false),
             pianoGrid: this._normalizePianoGrid(saved.pianoGrid, this._createPianoGrid()),
@@ -1302,16 +1302,24 @@ export class AudioEngine {
       }];
     }
 
-    this.patterns = patterns.map(p => ({
-      name: p.name || 'Pattern',
-      tracks: p.tracks.map(t => ({
-        pattern: Array.isArray(t.pattern) ? t.pattern.map(Boolean) : new Array(16).fill(false),
-        pianoGrid: Array.isArray(t.pianoGrid)
-          ? this._normalizePianoGrid(t.pianoGrid, this._createPianoGrid())
-          : this._createPianoGrid(),
-        velocity: this._normalizeVelocity(t.velocity),
-      })),
-    }));
+    // Normalize every pattern to exactly one PatternTrackData per live track,
+    // filling defaults for missing/corrupt entries (short or broken saves).
+    this.patterns = patterns.map(p => {
+      const savedTracks = Array.isArray(p.tracks) ? p.tracks : [];
+      return {
+        name: p.name || 'Pattern',
+        tracks: Array.from({ length: this.tracks.length }, (_, i) => {
+          const t = savedTracks[i] ?? {};
+          return {
+            pattern: Array.isArray(t.pattern) ? t.pattern.map(Boolean) : new Array(16).fill(false),
+            pianoGrid: Array.isArray(t.pianoGrid)
+              ? this._normalizePianoGrid(t.pianoGrid, this._createPianoGrid())
+              : this._createPianoGrid(),
+            velocity: this._normalizeVelocity(t.velocity),
+          };
+        }),
+      };
+    });
 
     this.currentPatternIndex = Math.min(state.currentPatternIndex || 0, this.patterns.length - 1);
     this.playlist = Array.isArray(state.playlist)
