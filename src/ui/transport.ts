@@ -13,6 +13,7 @@ export class Transport {
   private filesBody: HTMLElement;
 
   private playBtn!: HTMLButtonElement;
+  private recBtn!: HTMLButtonElement;
   private undoBtn!: HTMLButtonElement;
   private redoBtn!: HTMLButtonElement;
   private bpmInput!: HTMLInputElement;
@@ -66,7 +67,17 @@ export class Transport {
     stopBtn.classList.add('hw-stop');
     stopBtn.addEventListener('click', () => this.engine.stopTransport());
 
-    cluster.append(this.playBtn, stopBtn);
+    this.recBtn = makeBtn('REC');
+    this.recBtn.id = 'btn-rec';
+    this.recBtn.classList.add('hw-rec');
+    this.recBtn.title = 'Record live notes into the current pattern while playing (R)';
+    this.recBtn.addEventListener('click', () => {
+      // The engine wraps the whole take in a single history transaction.
+      this.engine.toggleRecording();
+      this.sync();
+    });
+
+    cluster.append(this.playBtn, stopBtn, this.recBtn);
     this.barBody.appendChild(cluster);
 
     // --- Position readout (BAR:STEP, live from the transport) ---
@@ -265,6 +276,8 @@ export class Transport {
   private sync() {
     this.playBtn.classList.toggle('active', this.engine.isPlaying);
     this.playBtn.textContent = this.engine.isPlaying ? 'STOP' : 'PLAY';
+    this.recBtn.classList.toggle('active', this.engine.isRecording);
+    this.recBtn.textContent = this.engine.isRecording ? 'REC ●' : 'REC';
     this.undoBtn.disabled = !this.engine.canUndo;
     this.redoBtn.disabled = !this.engine.canRedo;
     this.loopBtn.classList.toggle('active', this.engine.loopEnabled);
@@ -473,6 +486,11 @@ export class Transport {
       if (e.code === 'Space' && !typing && el?.tagName !== 'BUTTON') {
         e.preventDefault();
         this.playBtn.click();
+      }
+      if (e.key.toLowerCase() === 'r' && !typing && !e.ctrlKey && !e.metaKey && el?.tagName !== 'BUTTON') {
+        e.preventDefault();
+        this.engine.toggleRecording();
+        this.sync();
       }
       if ((e.ctrlKey || e.metaKey) && !typing) {
         const k = e.key.toLowerCase();

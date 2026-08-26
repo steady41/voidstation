@@ -48,7 +48,7 @@ Modules (one feature = one file in `src/ui/`):
 
 | Module | Description |
 | --- | --- |
-| Transport | play/stop, BPM, swing, loop toggle, pattern name, SAVE / OPEN / NEW / EXPORT / EXPORT PROJ / IMPORT PROJ, status readout; shortcuts `Space`, `Ctrl+S/O/N`, `Ctrl+Z/Y` (`Ctrl+Shift+Z` = redo) |
+| Transport | play/stop, REC, BPM, swing, loop toggle, pattern name, SAVE / OPEN / NEW / EXPORT / EXPORT STEMS / EXPORT PROJ / IMPORT PROJ, status readout; shortcuts `Space`, `R`, `Ctrl+S/O/N`, `Ctrl+Z/Y` (`Ctrl+Shift+Z` = redo) |
 | Step sequencer | 16 steps × 5 tracks, rubber MPC pads, playing-column highlight, per-step velocity accents (right-click or `Shift`+click an active pad), row tools: clear / shift left / shift right / re-roll accents |
 | Piano roll | 24 pitch rows (B4..C3) × 16 steps, key strip with preview, draw / resize / erase, playing-cell highlight |
 | Playlist | 20 bar cells, pattern switching, clip drag & drop, loop region with draggable handles |
@@ -66,7 +66,8 @@ Module positions persist across reloads (`voidstation-wall-v1`).
   scheduling, BPM, offline render to WAV export.
 - **Effects**: reverb (ConvolverNode + procedural stereo IR, Room/Hall/Plate),
   delay (feedback loop), 3-band EQ (lowshelf 250 Hz / peaking 1 kHz / highshelf
-  4 kHz) — per-track, live and in export.
+  4 kHz) — per-track, live and in export. Reorder the insert chain by
+  dragging an effect's name; the ▲▼ buttons still work.
 - **Samples**: load a sample per track, canvas waveform with draggable
   start/end trim handles, preview by clicking the wave, tape-style pitch
   (-24..+12 semitones) and a REVERSE toggle.
@@ -87,6 +88,11 @@ Module positions persist across reloads (`voidstation-wall-v1`).
 - **Live controller**: held-note synth voices (attack → decay → sustain until
   release) from the computer keyboard or any Web MIDI input device; octave
   shift, on-screen keys, device hot-plug.
+- **Note recording**: arm REC (button or `R`) while the transport plays and
+  anything played on the live controller is quantized into the current
+  pattern's piano roll — nearest-step start, note-off defines the length,
+  velocity is kept. The whole take is a single undo entry; an empty take
+  leaves the history untouched.
 - **Pattern copy/paste**: COPY grabs every track of the current pattern into
   an in-memory clipboard, PASTE overwrites the active pattern (single undo
   entry).

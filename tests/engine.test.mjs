@@ -440,3 +440,51 @@ test('mute forces silence even under solo, solo isolates other tracks', () => {
   e.toggleMute(1);
   assert.equal(e._effectiveVolume(1), 0);
 });
+
+test('captureNoteLive quantizes into the current pattern grid', () => {
+  const e = fresh();
+  // 2.4 steps in -> nearest step 2; ends at 5.6 -> length round(5.6)-round(2.4) = 4.
+  assert.equal(e.captureNoteLive(0, 71, 2.4, 5.6, 0.8), true);
+  assert.equal(e.tracks[0].pianoGrid[0][2], 4);   // midi 71 = pitch row 0
+  assert.equal(e.tracks[0].velocity[2], 0.8);
+
+  // Low C3 = midi 48 -> bottom row.
+  e.captureNoteLive(1, 48, 0, 1);
+  assert.equal(e.tracks[1].pianoGrid[23][0], 1);
+
+  // Out-of-range pitches are ignored.
+  assert.equal(e.captureNoteLive(0, 90, 0, 1), false);
+  assert.equal(e.captureNoteLive(0, 20, 0, 1), false);
+
+  // Non-finite fractions rejected; minimum length is one step.
+  assert.equal(e.captureNoteLive(0, 60, NaN, 3), false);
+  e.captureNoteLive(0, 60, 7.7, 7.9);
+  assert.equal(e.tracks[0].pianoGrid[11][8], 1);
+});
+
+test('recording take is a single undo entry only when notes were captured', () => {
+  const e = fresh();
+  e.toggleRecording();          // arm
+  assert.equal(e.isRecording, true);
+  assert.equal(e.canUndo, false);
+  e.toggleRecording();          // disarm without capturing -> no history entry
+  assert.equal(e.canUndo, false);
+
+  e.toggleRecording();
+  e.captureNoteLive(0, 65, 0.2, 2.1, 0.9);
+  e.toggleRecording();          // commit the take
+  assert.equal(e.canUndo, true);
+  assert.equal(e.isRecording, false);
+});
+
+test('stopping the transport while armed commits and disarms', () => {
+  const e = fresh();
+  e.toggleRecording();
+  e.isPlaying = true;           // simulate running transport (headless)
+  e._liveStepFraction;          // touch internals indirectly below
+  e.captureNoteLive(2, 60, 0, 1.4, 1);
+  e.stopTransport();
+  assert.equal(e.isRecording, false);
+  assert.equal(e.canUndo, true);
+  assert.equal(e.tracks[2].pianoGrid[11][0], 1);
+});

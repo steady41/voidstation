@@ -138,8 +138,12 @@ export class FxRack {
     const typeName = document.createElement('span');
     typeName.className = 'fx-type-name mono';
     typeName.textContent = FX_LABELS[fx.type];
+    typeName.title = 'Drag to reorder the chain';
     enableLabel.append(checkbox, typeName);
     head.appendChild(enableLabel);
+
+    // Drag the row by its type name to reorder the insert chain.
+    this.bindRowDrag(row, index, typeName);
 
     if (fx.type === 'reverb') {
       const preset = document.createElement('select');
@@ -202,6 +206,66 @@ export class FxRack {
     this.engine.moveEffect(this.trackIndex, from, to);
     this.engine.commitHistory();
     this.renderList();
+  }
+
+  // --- Row drag & drop (grab the type name, drop between rows) ---
+
+  private bindRowDrag(row: HTMLElement, fromIndex: number, handle: HTMLElement) {
+    let active = false;
+    let startY = 0;
+    let target = -1;
+
+    const clearMarkers = () => {
+      this.listEl.querySelectorAll('.fx-row').forEach((el) => {
+        el.classList.remove('dragging', 'drop-above', 'drop-below');
+      });
+    };
+
+    // Insert position (before row `target`) from a pointer Y in list space.
+    const computeTarget = (clientY: number): number => {
+      const rows = Array.from(this.listEl.querySelectorAll<HTMLElement>('.fx-row'));
+      for (let i = 0; i < rows.length; i++) {
+        const rect = rows[i].getBoundingClientRect();
+        if (clientY < rect.top + rect.height / 2) return i;
+      }
+      return rows.length;
+    };
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      startY = e.clientY;
+      active = false;
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!handle.hasPointerCapture(e.pointerId)) return;
+      if (!active && Math.abs(e.clientY - startY) < 5) return;
+      active = true;
+      row.classList.add('dragging');
+      target = computeTarget(e.clientY);
+      clearMarkers();
+      const rows = Array.from(this.listEl.querySelectorAll<HTMLElement>('.fx-row'));
+      // Skip no-op gaps (dropping right back where the row came from).
+      if (target !== fromIndex && target !== fromIndex + 1) {
+        rows[target]?.classList.add('drop-above');
+        rows[target - 1]?.classList.add('drop-below');
+      }
+    });
+
+    const finish = (commit: boolean) => {
+      if (!active) return;
+      active = false;
+      clearMarkers();
+      if (!commit || target < 0) return;
+      let to = target;
+      if (fromIndex < to) to -= 1; // removal shifts later rows up
+      this.move(fromIndex, to);
+    };
+
+    handle.addEventListener('pointerup', () => finish(true));
+    handle.addEventListener('pointercancel', () => finish(false));
   }
 
   private buildSlider(fx: TrackEffect, index: number, p: FxParam): HTMLElement {
