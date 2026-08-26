@@ -161,4 +161,10 @@ export interface ProjectState {
   loopEnabled?: boolean;
   // Live-only metronome toggle (optional so older saves still load).
   metronome?: boolean;
+  // Groove: swing amount 0..1 (odd 16th steps delayed up to 1/3 step).
+  swing?: number;
+  // Master bus (optional so older saves still load).
+  masterVolume?: number;
+  limiterEnabled?: boolean;
+  limiterThreshold?: number;
 }

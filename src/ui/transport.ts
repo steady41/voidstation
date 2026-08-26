@@ -22,6 +22,8 @@ export class Transport {
   private statusEl!: HTMLElement;
   private posEl!: HTMLElement;
   private exportBtn!: HTMLButtonElement;
+  private swingSlider!: HTMLInputElement;
+  private swingVal!: HTMLElement;
 
   // Timestamps of recent TAP clicks (in ms), used to average tempo.
   private taps: number[] = [];
@@ -130,6 +132,40 @@ export class Transport {
 
     this.barBody.appendChild(bpmGroup);
 
+    // --- Swing group (groove: odd 16ths delayed up to 1/3 step) ---
+    const swingGroup = document.createElement('div');
+    swingGroup.className = 'hw-group hw-swing-group';
+    swingGroup.appendChild(makeTag('SWING'));
+
+    this.swingSlider = document.createElement('input');
+    this.swingSlider.type = 'range';
+    this.swingSlider.className = 'hw-slider';
+    this.swingSlider.min = '0';
+    this.swingSlider.max = '100';
+    this.swingSlider.step = '5';
+    this.swingSlider.title = 'Swing amount (odd 16th steps play later)';
+    let swingGesture = false;
+    this.swingSlider.addEventListener('input', () => {
+      if (!swingGesture) {
+        swingGesture = true;
+        this.engine.beginHistory();
+      }
+      const pct = parseInt(this.swingSlider.value, 10);
+      this.engine.setSwing(pct / 100);
+      this.swingVal.textContent = `${pct}%`;
+    });
+    const endSwingGesture = () => {
+      if (!swingGesture) return;
+      swingGesture = false;
+      this.engine.commitHistory();
+    };
+    this.swingSlider.addEventListener('change', endSwingGesture);
+    swingGroup.append(this.swingSlider);
+
+    this.swingVal = makeReadout('0%', 'hw-readout hw-swing-val');
+    swingGroup.appendChild(this.swingVal);
+    this.barBody.appendChild(swingGroup);
+
     // --- Loop group ---
     const loopGroup = document.createElement('div');
     loopGroup.className = 'hw-group hw-loop-group';
@@ -230,6 +266,8 @@ export class Transport {
     this.mtrnBtn.classList.toggle('active', this.engine.metronome);
     this.patternEl.textContent = this.engine.patterns[this.engine.currentPatternIndex]?.name ?? '—';
     this.bpmInput.value = String(Math.round(this.engine.bpm));
+    this.swingSlider.value = String(Math.round(this.engine.swing * 100));
+    this.swingVal.textContent = `${Math.round(this.engine.swing * 100)}%`;
     this.updatePosition();
   }
 

@@ -18,6 +18,8 @@ import { Playlist } from './playlist.js';
 import { Mixer } from './mixer.js';
 import { FxRack } from './fx.js';
 import { Sampler } from './sampler.js';
+import { Instrument } from './instrument.js';
+import { MasterSection } from './master.js';
 
 export interface AppRefs {
     engine: AudioEngine;
@@ -29,6 +31,8 @@ export interface AppRefs {
     mixer: Mixer;
     fxRack: FxRack;
     sampler: Sampler;
+    instrument: Instrument;
+    master: MasterSection;
 }
 
 export function buildApp(container: HTMLElement): AppRefs {
@@ -46,8 +50,10 @@ export function buildApp(container: HTMLElement): AppRefs {
     const seqMod = wall.addModule('sequencer', 'STEP SEQUENCER', 30, 150);
     const prMod = wall.addModule('piano-roll', 'PIANO ROLL', 30, 470);
     const plMod = wall.addModule('playlist', 'PATTERN ARRANGER', 30, 780);
+    const instrMod = wall.addModule('instrument', 'SYNTH EDITOR', 30, 1090);
     const mixMod = wall.addModule('mixer', 'MIXING CONSOLE', 1030, 30);
     const fxMod = wall.addModule('fx-rack', 'FX RACK', 1030, 420);
+    const masterMod = wall.addModule('master-section', 'MASTER SECTION', 1030, 800);
 
     // Sampler drawer: slide-out panel from the left edge, overlaying the wall.
     const drawer = new Drawer();
@@ -62,6 +68,8 @@ export function buildApp(container: HTMLElement): AppRefs {
     const mixer = new Mixer(engine, mixMod.body);
     const fxRack = new FxRack(engine, fxMod.body);
     const sampler = new Sampler(engine, drawer.body);
+    const instrument = new Instrument(engine, instrMod.body);
+    const master = new MasterSection(engine, masterMod.body);
 
     // The top bar toggle opens/closes the sampler drawer.
     topbar.setSamplerToggleHandler(() => drawer.toggle());
@@ -71,7 +79,8 @@ export function buildApp(container: HTMLElement): AppRefs {
         pianoRoll.setTrack(track);
         fxRack.setTrack(track);
         sampler.setTrack(track);
+        instrument.setTrack(track);
     });
 
-    return { engine, wall, transport, sequencer, pianoRoll, playlist, mixer, fxRack, sampler };
+    return { engine, wall, transport, sequencer, pianoRoll, playlist, mixer, fxRack, sampler, instrument, master };
 }

@@ -9,8 +9,9 @@ and the wall layout all live in the browser and persist to `localStorage`.
 The interface is a canvas-style studio room — drag hardware modules (step
 sequencer, piano roll, playlist, mixer, transport) around a 3400×2800 wall,
 zoom with `Ctrl`+wheel, and arrange a full track: 16-step sequencing,
-piano-roll notes, per-track reverb/delay/EQ, sample trimming, loop regions,
-WAV export, and gesture-based undo/redo.
+piano-roll notes, per-track reverb/delay/EQ, a synth editor (waveform +
+ADSR), sample trimming, loop regions, swing/groove, a master bus with
+limiter, WAV export, and gesture-based undo/redo.
 
 The old UI is archived in git tag `legacy-vscode-ui`.
 
@@ -37,11 +38,13 @@ Modules (one feature = one file in `src/ui/`):
 
 | Module | Description |
 | --- | --- |
-| Transport | play/stop, BPM, loop toggle, pattern name, SAVE / OPEN / NEW / EXPORT / EXPORT PROJ / IMPORT PROJ, status readout; shortcuts `Space`, `Ctrl+S/O/N`, `Ctrl+Z/Y` (`Ctrl+Shift+Z` = redo) |
-| Step sequencer | 16 steps × 5 tracks, rubber MPC pads, playing-column highlight, per-step velocity accents (right-click or `Shift`+click an active pad) |
+| Transport | play/stop, BPM, swing, loop toggle, pattern name, SAVE / OPEN / NEW / EXPORT / EXPORT PROJ / IMPORT PROJ, status readout; shortcuts `Space`, `Ctrl+S/O/N`, `Ctrl+Z/Y` (`Ctrl+Shift+Z` = redo) |
+| Step sequencer | 16 steps × 5 tracks, rubber MPC pads, playing-column highlight, per-step velocity accents (right-click or `Shift`+click an active pad), row tools: clear / shift left / shift right / re-roll accents |
 | Piano roll | 24 pitch rows (B4..C3) × 16 steps, key strip with preview, draw / resize / erase, playing-cell highlight |
 | Playlist | 20 bar cells, pattern switching, clip drag & drop, loop region with draggable handles |
 | Mixer | 5 analog channels: pan knob, LED meter, mute/solo, volume fader, channel click selects the piano-roll track |
+| Synth editor | per-track waveform (sine/tri/sqr/saw/noise) + ADSR envelope sliders with note preview |
+| Master section | master volume, brickwall limiter (toggle + threshold), real-time output LED meter |
 
 Module positions persist across reloads (`voidstation-wall-v1`).
 
@@ -58,7 +61,17 @@ Module positions persist across reloads (`voidstation-wall-v1`).
 - **Velocity accents**: each sequencer step carries a velocity (1.0 / 0.7 /
   0.45). Right-click (or `Shift`+click) an active pad to cycle its accent;
   dimmer pads play softer. Applied to both sample triggers and synth notes,
-  live and in the WAV export, and included in save/export.
+  live and in the WAV export, and included in save/export. Row tools clear,
+  rotate (shift left/right) or humanize (re-roll accents) a whole track row.
+- **Swing/groove**: odd 16th steps play up to 1/3 step later (SWING slider in
+  the transport bar; 100% = full triplet feel). Applied live and in the WAV
+  export; the metronome stays straight so it remains a timing reference.
+- **Synth editor**: per-track waveform (sine/triangle/square/saw/noise) and
+  ADSR envelope with sliders and a preview note; part of save/export.
+- **Master bus**: master volume plus an optional brickwall limiter
+  (`DynamicsCompressor`, toggle + threshold). A real-time output LED meter is
+  fed by an `AnalyserNode` tapped after the limiter. All audible live and in
+  the WAV export.
 - **Piano roll**: draw / resize / erase notes, real-time playback preview.
 - **Playlist**: patterns, clip drag & drop (move/swap), loop region rendered
   into the WAV export.
@@ -90,8 +103,10 @@ src/ui/playlist.ts      — playlist module
 src/ui/mixer.ts         — mixer module
 src/ui/fx.ts            — per-track reverb/delay/EQ rack
 src/ui/sampler.ts       — sample load/trim/preview
+src/ui/instrument.ts    — per-track synth editor (waveform + ADSR)
+src/ui/master.ts        — master bus: volume, limiter, output meter
 src/ui/app.ts           — assembly: engine + wall + modules + wiring
-src/styles/            — theme/base/racks/topbar/transport/drawer/sequencer/pianoroll/playlist/mixer/fx/sampler
+src/styles/            — theme/base/racks/topbar/transport/drawer/sequencer/pianoroll/playlist/mixer/fx/sampler/instrument/master
 ```
 
 `dist/` (compiled JS) and `node_modules/` are git-ignored; the engine

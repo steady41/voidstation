@@ -73,6 +73,19 @@ export class AudioEngine {
   // (still persisted so the user's preference survives a reload).
   metronome = false;
 
+  // Groove: swing amount 0..1. Odd 16th steps are delayed by up to 1/3 of a
+  // step (1.0 = full triplet feel). Applied live AND in the offline render.
+  swing = 0;
+
+  // Master bus: pre-master input gain -> optional limiter -> destination.
+  // `master` stays the node every track/voice connects to; the limiter is
+  // inserted between it and the destination when enabled.
+  masterVolume = 0.8;
+  limiterEnabled = false;
+  limiterThreshold = -10; // dB
+  private _limiter: DynamicsCompressorNode | null = null;
+  masterAnalyser: AnalyserNode | null = null;
+
   constructor() {
     this._loadPatternIntoLive(0);
   }
@@ -384,8 +397,12 @@ export class AudioEngine {
       const Ctx: typeof AudioContext = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext!;
       this.ctx = new Ctx();
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.8;
-      this.master.connect(this.ctx.destination);
+      this.master.gain.value = this.masterVolume;
+      this.masterAnalyser = this.ctx.createAnalyser();
+      this.masterAnalyser.fftSize = 512;
+      // Build the master bus (input gain -> limiter? -> destination, with the
+      // analyser tapped off the final node) before any track connects to it.
+      this._rebuildMasterChain();
       // Create per-track gain + pan nodes, then the insert effect chains
       this.tracks.forEach((t, i) => {
         t.gain = this.ctx!.createGain();
@@ -401,6 +418,65 @@ export class AudioEngine {
       this.ctx.resume();
     }
     return this.ctx;
+  }
+
+  // --- Master bus ---
+
+  // Rewire the master bus: input gain -> [limiter] -> destination. The
+  // analyser is tapped from whichever node is last in the chain so the meter
+  // reads post-limiter levels. Safe to call repeatedly (idempotent).
+  _rebuildMasterChain() {
+    if (!this.ctx || !this.master) return;
+    try { this.master.disconnect(); } catch { /* not connected yet */ }
+    if (this._limiter) {
+      try { this._limiter.disconnect(); } catch { /* already gone */ }
+      try { this.masterAnalyser?.disconnect(); } catch { /* already gone */ }
+      this._limiter = null;
+    }
+    let out: AudioNode = this.master;
+    if (this.limiterEnabled) {
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = Math.max(-40, Math.min(0, this.limiterThreshold));
+      comp.knee.value = 3;
+      comp.ratio.value = 20;
+      comp.attack.value = 0.002;
+      comp.release.value = 0.15;
+      this.master.connect(comp);
+      out = comp;
+      this._limiter = comp;
+    }
+    out.connect(this.ctx.destination);
+    if (this.masterAnalyser) out.connect(this.masterAnalyser);
+  }
+
+  setMasterVolume(volume: number) {
+    this.masterVolume = Math.max(0, Math.min(1, volume));
+    if (this.master) this.master.gain.value = this.masterVolume;
+  }
+
+  setLimiterEnabled(enabled: boolean) {
+    if (this.limiterEnabled === enabled) return;
+    this.limiterEnabled = enabled;
+    this._rebuildMasterChain();
+  }
+
+  setLimiterThreshold(db: number) {
+    this.limiterThreshold = Math.max(-40, Math.min(0, db));
+    if (this._limiter) this._limiter.threshold.value = this.limiterThreshold;
+  }
+
+  // Peak output level (0..1) from the analyser tap; 0 when no context yet.
+  getMasterLevel(): number {
+    const an = this.masterAnalyser;
+    if (!an) return 0;
+    const buf = new Uint8Array(an.fftSize);
+    an.getByteTimeDomainData(buf);
+    let peak = 0;
+    for (let i = 0; i < buf.length; i++) {
+      const v = Math.abs(buf[i] - 128) / 128;
+      if (v > peak) peak = v;
+    }
+    return peak;
   }
 
   // Load a sample into a specific track
@@ -766,6 +842,73 @@ export class AudioEngine {
     this._updateStepDuration();
   }
 
+  // --- Groove (swing) ---
+
+  setSwing(amount: number) {
+    this.swing = Math.max(0, Math.min(1, amount));
+  }
+
+  // Extra delay applied to odd 16th steps. 1.0 swing = full triplet feel
+  // (the second step of each pair lands 2/3 into the pair instead of 1/2).
+  _swingOffset(step: number): number {
+    return step % 2 === 1 ? (this.swing * this.stepDuration) / 3 : 0;
+  }
+
+  // --- Instrument (synth voice) editing ---
+
+  setSynthType(trackIndex: number, type: WaveformType) {
+    const track = this.tracks[trackIndex];
+    if (!track) return;
+    track.synthType = type;
+    track.noiseBuffer = null; // stale only for 'noise', cheap to reset always
+  }
+
+  setAdsrParam(trackIndex: number, key: 'attack' | 'decay' | 'sustain' | 'release', value: number) {
+    const track = this.tracks[trackIndex];
+    if (!track) return;
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+    if (key === 'attack') track.adsr.attack = clamp(value, 0.001, 2);
+    if (key === 'decay') track.adsr.decay = clamp(value, 0.001, 2);
+    if (key === 'sustain') track.adsr.sustain = clamp(value, 0, 1);
+    if (key === 'release') track.adsr.release = clamp(value, 0.02, 4);
+  }
+
+  // --- Step pattern utilities (per-track row tools) ---
+
+  clearTrackPattern(trackIndex: number) {
+    const track = this.tracks[trackIndex];
+    if (!track) return;
+    track.pattern.fill(false);
+    this._notifyPatternChange();
+  }
+
+  // Rotate the sample-layer steps by one (wraps around the bar). Velocity
+  // accents travel with their steps.
+  shiftTrackPattern(trackIndex: number, dir: -1 | 1) {
+    const track = this.tracks[trackIndex];
+    if (!track) return;
+    if (dir === 1) {
+      track.pattern.unshift(track.pattern.pop()!);
+      track.velocity.unshift(track.velocity.pop()!);
+    } else {
+      track.pattern.push(track.pattern.shift()!);
+      track.velocity.push(track.velocity.shift()!);
+    }
+    this._notifyPatternChange();
+  }
+
+  // Re-roll every active step's accent across the three velocity levels
+  // (humanize). Inactive steps keep the default full accent for next use.
+  randomizeTrackAccents(trackIndex: number) {
+    const track = this.tracks[trackIndex];
+    if (!track) return;
+    const levels = [1, 0.7, 0.45];
+    for (let s = 0; s < 16; s++) {
+      track.velocity[s] = track.pattern[s] ? levels[Math.floor(Math.random() * levels.length)] : 1;
+    }
+    this._notifyPatternChange();
+  }
+
   // Play a single sample on a track immediately (for preview)
   playSample(trackIndex: number, offset = 0) {
     const ctx = this.ensureContext();
@@ -860,13 +1003,16 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     // Schedule all steps that fall within the lookahead window
     while (this.nextStepTime < now + this.lookahead) {
+      // Swing delays odd 16th steps; the metronome stays dead straight so it
+      // remains a usable timing reference.
+      const swingOffset = this._swingOffset(this.stepIndex);
       // Metronome tick each step, accenting the beat steps (0, 4, 8, 12).
       // Live-only: offlineRender() never schedules this.
       if (this.metronome) {
         this._metronomeClick(this.nextStepTime, this.stepIndex % 4 === 0);
       }
       // Schedule this step for all tracks
-      this.tracks.forEach((_, i) => this._scheduleStep(this.nextStepTime, i));
+      this.tracks.forEach((_, i) => this._scheduleStep(this.nextStepTime + swingOffset, i));
       // Advance
       this.nextStepTime += this.stepDuration;
       this.stepIndex = (this.stepIndex + 1) % this.stepsPerBar;
@@ -925,8 +1071,20 @@ export class AudioEngine {
     const offline = new OfflineAudioContext(2, lengthFrames, sampleRate);
 
     const master = offline.createGain();
-    master.gain.value = 0.8;
-    master.connect(offline.destination);
+    master.gain.value = this.masterVolume;
+    // Mirror the live master bus: optional limiter before the destination.
+    if (this.limiterEnabled) {
+      const comp = offline.createDynamicsCompressor();
+      comp.threshold.value = Math.max(-40, Math.min(0, this.limiterThreshold));
+      comp.knee.value = 3;
+      comp.ratio.value = 20;
+      comp.attack.value = 0.002;
+      comp.release.value = 0.15;
+      master.connect(comp);
+      comp.connect(offline.destination);
+    } else {
+      master.connect(offline.destination);
+    }
 
     const trackGains: GainNode[] = this.tracks.map((_, i) => {
       const g = offline.createGain();
@@ -955,7 +1113,7 @@ export class AudioEngine {
     for (let barIdx = 0; barIdx < barCount; barIdx++) {
       const bar = barOffset + barIdx;
       for (let step = 0; step < this.stepsPerBar; step++) {
-        const time = (barIdx * this.stepsPerBar + step) * this.stepDuration;
+        const time = (barIdx * this.stepsPerBar + step) * this.stepDuration + this._swingOffset(step);
         this.tracks.forEach((track, ti) => {
           const gain = trackGains[ti];
           if (!gain || gain.gain.value <= 0) return; // muted / soloed-out / zero volume
@@ -1104,6 +1262,10 @@ export class AudioEngine {
       loopEnd: this.loopEnd,
       loopEnabled: this.loopEnabled,
       metronome: this.metronome,
+      swing: this.swing,
+      masterVolume: this.masterVolume,
+      limiterEnabled: this.limiterEnabled,
+      limiterThreshold: this.limiterThreshold,
       patterns: this.patterns.map((p) => ({
         name: p.name,
         tracks: p.tracks.map((t) => ({
@@ -1159,6 +1321,20 @@ export class AudioEngine {
     this.loopEnd = Math.max(0, state.loopEnd ?? 0);
     this.loopEnabled = state.loopEnabled ?? true;
     this.metronome = state.metronome ?? false;
+    this.swing = typeof state.swing === 'number' && Number.isFinite(state.swing)
+      ? Math.max(0, Math.min(1, state.swing))
+      : 0;
+    this.masterVolume = typeof state.masterVolume === 'number' && Number.isFinite(state.masterVolume)
+      ? Math.max(0, Math.min(1, state.masterVolume))
+      : 0.8;
+    this.limiterEnabled = !!state.limiterEnabled;
+    this.limiterThreshold = typeof state.limiterThreshold === 'number' && Number.isFinite(state.limiterThreshold)
+      ? Math.max(-40, Math.min(0, state.limiterThreshold))
+      : -10;
+    if (this.ctx) {
+      this.master!.gain.value = this.masterVolume;
+      this._rebuildMasterChain();
+    }
     if (this.loopEnd > this.loopStart) {
       this.loopStart = Math.min(this.loopStart, Math.max(0, this.loopEnd - 1));
     }
@@ -1254,6 +1430,14 @@ export class AudioEngine {
     this.loopEnd = 0;
     this.loopEnabled = true;
     this.metronome = false;
+    this.swing = 0;
+    this.masterVolume = 0.8;
+    this.limiterEnabled = false;
+    this.limiterThreshold = -10;
+    if (this.ctx) {
+      this.master!.gain.value = this.masterVolume;
+      this._rebuildMasterChain();
+    }
     this._loadPatternIntoLive(0);
     this._rebuildAllGains();
     this._rebuildAllFxChains();
