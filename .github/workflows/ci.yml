@@ -2,11 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -30,9 +34,31 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Unit tests (node:test, headless engine + wav)
+        run: npm test
+
+      - name: Syntax-check every compiled module
+        run: |
+          fail=0
+          for f in $(find dist -name '*.js' -type f); do
+            node --check "$f" || fail=1
+          done
+          exit $fail
+
       - name: Verify build output
         run: |
           test -f dist/main.js
           test -f dist/audio/engine.js
           test -d dist/ui
           echo "dist/ sanity check passed"
+
+      - name: Verify index.html asset links resolve
+        run: |
+          missing=0
+          for ref in $(grep -oE '(src|href)="[^"]+"' index.html | sed -E 's/(src|href)="([^"]+)"/\2/' | grep -v '^https\?:'); do
+            if [ ! -f "$ref" ]; then
+              echo "::error::index.html references missing file: $ref"
+              missing=1
+            fi
+          done
+          exit $missing

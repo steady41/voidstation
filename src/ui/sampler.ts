@@ -22,6 +22,9 @@ export class Sampler {
   private fileNameEl!: HTMLElement;
   private trimInfoEl!: HTMLElement;
   private trackSelect!: HTMLSelectElement;
+  private pitchSlider!: HTMLInputElement;
+  private pitchVal!: HTMLElement;
+  private revBtn!: HTMLButtonElement;
 
   constructor(engine: AudioEngine, body: HTMLElement) {
     this.engine = engine;
@@ -33,7 +36,34 @@ export class Sampler {
   setTrack(index: number) {
     this.trackIndex = index;
     this.trackSelect.value = String(index);
+    this.syncPitch();
     this.redraw();
+  }
+
+  private updatePitchReadout(st: number) {
+    this.pitchVal.textContent = `${st > 0 ? '+' : ''}${st} st`;
+  }
+
+  // Reflect the engine's pitch state (slider position + readout + usability).
+  private syncPitch() {
+    const hasSample = !!this.engine.tracks[this.trackIndex]?.sample;
+    const st = this.engine.samplePitchSemis(this.trackIndex);
+    if (document.activeElement !== this.pitchSlider) this.pitchSlider.value = String(st);
+    this.pitchSlider.disabled = !hasSample;
+    this.pitchSlider.classList.toggle('disabled', !hasSample);
+    this.updatePitchReadout(st);
+  }
+
+  // Reflect the engine's reverse state (button + waveform accent).
+  private syncReverse() {
+    const track = this.engine.tracks[this.trackIndex];
+    const hasSample = !!track?.sample;
+    const on = hasSample && !!track!.reverse;
+    this.revBtn.disabled = !hasSample;
+    this.revBtn.classList.toggle('disabled', !hasSample);
+    this.revBtn.classList.toggle('active', on);
+    this.revBtn.title = on ? 'Reversed — click to restore forward playback' : 'Play the sample backwards';
+    this.wrap.classList.toggle('reversed', on);
   }
 
   private render() {
@@ -88,6 +118,48 @@ export class Sampler {
     loadGroup.append(loadBtn, fileInput);
     this.body.appendChild(loadGroup);
 
+    // --- Pitch (tape-style playback rate in semitones) ---
+    const pitchGroup = document.createElement('div');
+    pitchGroup.className = 'hw-group';
+    pitchGroup.appendChild(makeTag('PITCH'));
+    const pitchRow = document.createElement('div');
+    pitchRow.className = 'sampler-pitch';
+    this.pitchSlider = document.createElement('input');
+    this.pitchSlider.type = 'range';
+    this.pitchSlider.className = 'hw-slider sampler-pitch-slider';
+    this.pitchSlider.min = '-24';
+    this.pitchSlider.max = '12';
+    this.pitchSlider.step = '1';
+    this.pitchSlider.title = 'Sample pitch in semitones';
+    let pitchGesture = false;
+    this.pitchSlider.addEventListener('input', () => {
+      if (!pitchGesture) {
+        pitchGesture = true;
+        this.engine.beginHistory();
+      }
+      const st = parseInt(this.pitchSlider.value, 10);
+      this.engine.setSamplePitch(this.trackIndex, st);
+      this.updatePitchReadout(st);
+    });
+    const endPitchGesture = () => {
+      if (!pitchGesture) return;
+      pitchGesture = false;
+      this.engine.commitHistory();
+    };
+    this.pitchSlider.addEventListener('change', endPitchGesture);
+    const pitchReset = makeBtn('0', 'sampler-pitch-reset');
+    pitchReset.title = 'Reset to original pitch';
+    pitchReset.addEventListener('click', () => {
+      this.engine.beginHistory();
+      this.engine.setSamplePitch(this.trackIndex, 0);
+      this.engine.commitHistory();
+      this.syncPitch();
+    });
+    this.pitchVal = makeReadout('+0 st', 'sampler-pitch-val');
+    pitchRow.append(this.pitchSlider, this.pitchVal, pitchReset);
+    pitchGroup.appendChild(pitchRow);
+    this.body.appendChild(pitchGroup);
+
     // --- Waveform + trim handles ---
     const waveGroup = document.createElement('div');
     waveGroup.className = 'hw-group';
@@ -116,11 +188,21 @@ export class Sampler {
     meta.append(this.fileNameEl, this.trimInfoEl);
     this.body.appendChild(meta);
 
-    // --- Preview / clear ---
+    // --- Preview / reverse / clear ---
     const actions = document.createElement('div');
     actions.className = 'sampler-actions';
     const preview = makeBtn('▶ PREVIEW');
     preview.addEventListener('click', () => this.engine.playSample(this.trackIndex));
+    this.revBtn = makeBtn('REV', 'sampler-rev');
+    this.revBtn.title = 'Play the sample backwards';
+    this.revBtn.addEventListener('click', () => {
+      const track = this.engine.tracks[this.trackIndex];
+      if (!track?.sample) return;
+      this.engine.beginHistory();
+      this.engine.setSampleReverse(this.trackIndex, !track.reverse);
+      this.engine.commitHistory();
+      this.syncReverse();
+    });
     const clear = makeBtn('CLEAR');
     clear.addEventListener('click', () => {
       this.engine.beginHistory();
@@ -130,7 +212,7 @@ export class Sampler {
       this.fileNameEl.classList.remove('error');
       this.redraw();
     });
-    actions.append(preview, clear);
+    actions.append(preview, this.revBtn, clear);
     this.body.appendChild(actions);
 
     // --- Waveform interactions ---
@@ -189,6 +271,8 @@ export class Sampler {
 
   // Downsample the audio into N peak segments and draw them.
   private redraw() {
+    this.syncPitch();
+    this.syncReverse();
     const ctx = this.ctx;
     if (!ctx) return;
     const W = CANVAS_W;

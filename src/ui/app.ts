@@ -20,6 +20,7 @@ import { FxRack } from './fx.js';
 import { Sampler } from './sampler.js';
 import { Instrument } from './instrument.js';
 import { MasterSection } from './master.js';
+import { Keys } from './keys.js';
 
 export interface AppRefs {
     engine: AudioEngine;
@@ -33,6 +34,7 @@ export interface AppRefs {
     sampler: Sampler;
     instrument: Instrument;
     master: MasterSection;
+    keys: Keys;
 }
 
 export function buildApp(container: HTMLElement): AppRefs {
@@ -54,6 +56,7 @@ export function buildApp(container: HTMLElement): AppRefs {
     const mixMod = wall.addModule('mixer', 'MIXING CONSOLE', 1030, 30);
     const fxMod = wall.addModule('fx-rack', 'FX RACK', 1030, 420);
     const masterMod = wall.addModule('master-section', 'MASTER SECTION', 1030, 800);
+    const keysMod = wall.addModule('keys', 'LIVE CONTROLLER', 1030, 1120);
 
     // Sampler drawer: slide-out panel from the left edge, overlaying the wall.
     const drawer = new Drawer();
@@ -70,6 +73,7 @@ export function buildApp(container: HTMLElement): AppRefs {
     const sampler = new Sampler(engine, drawer.body);
     const instrument = new Instrument(engine, instrMod.body);
     const master = new MasterSection(engine, masterMod.body);
+    const keys = new Keys(engine, keysMod.body);
 
     // The top bar toggle opens/closes the sampler drawer.
     topbar.setSamplerToggleHandler(() => drawer.toggle());
@@ -80,7 +84,8 @@ export function buildApp(container: HTMLElement): AppRefs {
         fxRack.setTrack(track);
         sampler.setTrack(track);
         instrument.setTrack(track);
+        keys.setTrack(track);
     });
 
-    return { engine, wall, transport, sequencer, pianoRoll, playlist, mixer, fxRack, sampler, instrument, master };
+    return { engine, wall, transport, sequencer, pianoRoll, playlist, mixer, fxRack, sampler, instrument, master, keys };
 }

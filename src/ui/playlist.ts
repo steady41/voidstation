@@ -21,6 +21,7 @@ export class Playlist {
   private patternEl: HTMLInputElement | null = null;
   private countEl: HTMLElement | null = null;
   private loopBtn: HTMLButtonElement | null = null;
+  private pasteBtn: HTMLButtonElement | null = null;
 
   private currentBar = -1;
   private lastDragAt = 0;
@@ -77,6 +78,21 @@ export class Playlist {
       this.syncControls();
     });
 
+    const copy = makeBtn('COPY');
+    copy.title = 'Copy this pattern (all tracks) to the clipboard';
+    copy.addEventListener('click', () => this.engine.copyPattern());
+
+    const paste = makeBtn('PASTE');
+    paste.title = 'Overwrite this pattern with the clipboard';
+    paste.addEventListener('click', () => {
+      if (!this.engine.canPastePattern()) return;
+      this.engine.beginHistory();
+      this.engine.pastePattern();
+      this.engine.commitHistory();
+      this.syncControls();
+    });
+    this.pasteBtn = paste;
+
     this.loopBtn = makeBtn('L');
     this.loopBtn.title = 'Loop region on/off';
     this.loopBtn.addEventListener('click', () => {
@@ -86,7 +102,7 @@ export class Playlist {
       this.syncControls();
     });
 
-    toolbar.append(prev, next, name, this.countEl, add, del, this.loopBtn);
+    toolbar.append(prev, next, name, this.countEl, add, del, copy, paste, this.loopBtn);
     this.body.appendChild(toolbar);
 
     // --- Bar cells ---
@@ -236,6 +252,7 @@ export class Playlist {
     if (this.patternEl) this.patternEl.value = pat.name;
     if (this.countEl) this.countEl.textContent = `${this.engine.currentPatternIndex + 1}/${this.engine.patterns.length}`;
     if (this.loopBtn) this.loopBtn.classList.toggle('active', this.engine.loopEnabled);
+    if (this.pasteBtn) this.pasteBtn.disabled = !this.engine.canPastePattern();
     this.updateLoopVisuals();
   }
 

@@ -5,7 +5,7 @@
 import type { AudioEngine } from '../audio/engine.js';
 import { audioBufferToWav } from '../audio/wav.js';
 import { makeBtn, makeReadout, makeTag } from './rack.js';
-import { STORAGE_KEY } from './theme.js';
+import { STORAGE_KEY, TRACK_NAMES } from './theme.js';
 
 export class Transport {
   private engine: AudioEngine;
@@ -236,6 +236,11 @@ export class Transport {
     exportProjBtn.title = 'Export the project as a JSON file';
     exportProjBtn.addEventListener('click', () => this.exportProject());
 
+    const exportStemsBtn = makeBtn('EXPORT STEMS');
+    exportStemsBtn.id = 'btn-export-stems';
+    exportStemsBtn.title = 'Render every playing track to its own WAV file';
+    exportStemsBtn.addEventListener('click', () => this.exportStems());
+
     const importProjBtn = makeBtn('IMPORT PROJ');
     importProjBtn.id = 'btn-import-proj';
     importProjBtn.title = 'Import a project from a JSON file';
@@ -246,7 +251,7 @@ export class Transport {
     importInput.addEventListener('change', () => this.importProject(importInput));
     importProjBtn.addEventListener('click', () => importInput.click());
 
-    fileGroup.append(saveBtn, openBtn, newBtn, this.exportBtn, exportProjBtn, importProjBtn, importInput);
+    fileGroup.append(saveBtn, openBtn, newBtn, this.exportBtn, exportProjBtn, exportStemsBtn, importProjBtn, importInput);
     this.filesBody.appendChild(fileGroup);
 
     this.bindShortcuts();
@@ -365,12 +370,7 @@ export class Transport {
     try {
       const buffer = await this.engine.offlineRender();
       const blob = audioBufferToWav(buffer);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'voidstation-export.wav';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      this.downloadBlob(blob, 'voidstation-export.wav');
       this.setStatus(`exported ${blob.size} bytes`);
     } catch (err) {
       console.error('Export failed:', err);
@@ -382,17 +382,49 @@ export class Transport {
     }
   }
 
+  // Trigger a browser download for a blob (revokes the URL afterwards).
+  private downloadBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  // Render each track that plays anything in the export region to its own
+  // WAV ("stem"). Files download sequentially; browsers allow multiple
+  // downloads from one gesture chain with a small delay between them.
+  private async exportStems() {
+    if (!this.engine.hasContent) {
+      this.setStatus('nothing to export yet', true);
+      return;
+    }
+    this.setStatus('stems…');
+    let exported = 0;
+    for (let i = 0; i < this.engine.tracks.length; i++) {
+      if (!this.engine.trackHasContent(i)) continue;
+      try {
+        const buffer = await this.engine.offlineRender(i);
+        const blob = audioBufferToWav(buffer);
+        const name = (TRACK_NAMES[i] ?? this.engine.tracks[i]?.name ?? `track-${i + 1}`)
+          .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `track-${i + 1}`;
+        this.downloadBlob(blob, `voidstation-stem-${String(i + 1).padStart(2, '0')}-${name}.wav`);
+        exported++;
+        // Give the browser a beat to accept the previous download.
+        await new Promise((r) => setTimeout(r, 300));
+      } catch (err) {
+        console.error(`Stem export failed for track ${i}:`, err);
+      }
+    }
+    this.setStatus(exported > 0 ? `exported ${exported} stem${exported === 1 ? '' : 's'}` : 'no tracks with content', exported === 0);
+  }
+
   // Download the whole project as a JSON file (mirrors the localStorage save).
   private exportProject() {
     try {
       const json = JSON.stringify(this.engine.serialize(), null, 2);
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'voidstation-project.json';
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      this.downloadBlob(new Blob([json], { type: 'application/json' }), 'voidstation-project.json');
       this.setStatus('project exported');
     } catch (err) {
       console.error('Project export failed:', err);
