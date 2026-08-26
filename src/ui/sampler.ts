@@ -24,6 +24,7 @@ export class Sampler {
   private trackSelect!: HTMLSelectElement;
   private pitchSlider!: HTMLInputElement;
   private pitchVal!: HTMLElement;
+  private revBtn!: HTMLButtonElement;
 
   constructor(engine: AudioEngine, body: HTMLElement) {
     this.engine = engine;
@@ -51,6 +52,18 @@ export class Sampler {
     this.pitchSlider.disabled = !hasSample;
     this.pitchSlider.classList.toggle('disabled', !hasSample);
     this.updatePitchReadout(st);
+  }
+
+  // Reflect the engine's reverse state (button + waveform accent).
+  private syncReverse() {
+    const track = this.engine.tracks[this.trackIndex];
+    const hasSample = !!track?.sample;
+    const on = hasSample && !!track!.reverse;
+    this.revBtn.disabled = !hasSample;
+    this.revBtn.classList.toggle('disabled', !hasSample);
+    this.revBtn.classList.toggle('active', on);
+    this.revBtn.title = on ? 'Reversed — click to restore forward playback' : 'Play the sample backwards';
+    this.wrap.classList.toggle('reversed', on);
   }
 
   private render() {
@@ -175,11 +188,21 @@ export class Sampler {
     meta.append(this.fileNameEl, this.trimInfoEl);
     this.body.appendChild(meta);
 
-    // --- Preview / clear ---
+    // --- Preview / reverse / clear ---
     const actions = document.createElement('div');
     actions.className = 'sampler-actions';
     const preview = makeBtn('▶ PREVIEW');
     preview.addEventListener('click', () => this.engine.playSample(this.trackIndex));
+    this.revBtn = makeBtn('REV', 'sampler-rev');
+    this.revBtn.title = 'Play the sample backwards';
+    this.revBtn.addEventListener('click', () => {
+      const track = this.engine.tracks[this.trackIndex];
+      if (!track?.sample) return;
+      this.engine.beginHistory();
+      this.engine.setSampleReverse(this.trackIndex, !track.reverse);
+      this.engine.commitHistory();
+      this.syncReverse();
+    });
     const clear = makeBtn('CLEAR');
     clear.addEventListener('click', () => {
       this.engine.beginHistory();
@@ -189,7 +212,7 @@ export class Sampler {
       this.fileNameEl.classList.remove('error');
       this.redraw();
     });
-    actions.append(preview, clear);
+    actions.append(preview, this.revBtn, clear);
     this.body.appendChild(actions);
 
     // --- Waveform interactions ---
@@ -249,6 +272,7 @@ export class Sampler {
   // Downsample the audio into N peak segments and draw them.
   private redraw() {
     this.syncPitch();
+    this.syncReverse();
     const ctx = this.ctx;
     if (!ctx) return;
     const W = CANVAS_W;

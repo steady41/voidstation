@@ -41,11 +41,11 @@ export class AudioEngine {
   // Tracks: each track has sample, gain, panner, insert fx chain, pattern
   // (16 steps), pianoGrid (24x16), mute/solo/volume/pan.
   tracks: Track[] = [
-    { name: 'Kick',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sine', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Snare',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'noise', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Bass',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sawtooth', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Synth',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'square', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Pads',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'triangle', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Kick',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, reverse: false, reversedBuffer: null, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sine', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Snare',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, reverse: false, reversedBuffer: null, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'noise', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Bass',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, reverse: false, reversedBuffer: null, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sawtooth', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Synth',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, reverse: false, reversedBuffer: null, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'square', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Pads',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, reverse: false, reversedBuffer: null, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'triangle', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
   ];
   trackCount = 5;
   _activeTrackCount = 5;
@@ -578,16 +578,43 @@ export class AudioEngine {
     track.sampleStart = 0;     // fresh trim = whole file
     track.sampleEnd = Infinity;
     track.playbackRate = 1;    // fresh pitch = original
+    track.reverse = false;     // fresh direction = forward
+    track.reversedBuffer = null;
     this._notifyPatternChange();
     return buffer;
   }
 
   // Resolve the effective trim window for a loaded sample (seconds).
+  // Reversed playback measures the window from the tail of the audio, so the
+  // bounds swap: a trim of [1,3] plays the last seconds mirrored.
   _sampleBounds(track: Track): { start: number; end: number } {
     const dur = track.sample?.duration || 0;
     const start = Math.max(0, Math.min(track.sampleStart, dur - 0.001));
     const end = Math.max(start + 0.001, Math.min(track.sampleEnd, dur));
+    if (track.reverse) return { start: dur - end, end: dur - start };
     return { start, end };
+  }
+
+  // Reversed copy of the track's sample, built once and cached on the track
+  // (non-serialized). Returns null when it cannot be built (callers fall back
+  // to the forward buffer); the cache is dropped whenever the sample changes.
+  _reversedBufferFor(ctx: BaseAudioContext, track: Track): AudioBuffer | null {
+    if (!track.sample) return null;
+    if (!track.reversedBuffer) {
+      try {
+        const s = track.sample;
+        const buf = ctx.createBuffer(s.numberOfChannels, s.length, s.sampleRate);
+        for (let ch = 0; ch < s.numberOfChannels; ch++) {
+          const src = s.getChannelData(ch);
+          const dst = buf.getChannelData(ch);
+          for (let i = 0, n = src.length; i < n; i++) dst[i] = src[n - 1 - i];
+        }
+        track.reversedBuffer = buf;
+      } catch {
+        return null;
+      }
+    }
+    return track.reversedBuffer;
   }
 
   // Set the trim window for a loaded sample (seconds). Clamps to the buffer.
@@ -618,6 +645,16 @@ export class AudioEngine {
     return Math.round(12 * Math.log2(Math.max(0.01, rate)));
   }
 
+  // Toggle reversed playback for a track's sample. Cheap on purpose: flips
+  // the flag and drops the cached reversed copy (rebuilt lazily on next
+  // play); the sampler panel redraws itself, so no notification is needed.
+  setSampleReverse(trackIndex: number, reverse: boolean) {
+    const track = this.tracks[trackIndex];
+    if (!track) return;
+    track.reverse = !!reverse;
+    track.reversedBuffer = null;
+  }
+
   // Remove the loaded sample (and trim) from a track.
   clearSample(trackIndex: number) {
     const track = this.tracks[trackIndex];
@@ -627,6 +664,7 @@ export class AudioEngine {
     track.sampleName = null;
     track.sampleStart = 0;
     track.sampleEnd = Infinity;
+    track.reversedBuffer = null; // stale with the sample gone
     this._notifyPatternChange();
   }
 
@@ -1051,7 +1089,7 @@ export class AudioEngine {
     const dest = this._voiceDest(track);
     if (!track || !track.sample || !dest) return;
     const src = ctx.createBufferSource();
-    src.buffer = track.sample;
+    src.buffer = (track.reverse ? this._reversedBufferFor(ctx, track) : null) ?? track.sample;
     src.playbackRate.value = track.playbackRate || 1;
     src.connect(dest);
     const { start, end } = this._sampleBounds(track);
@@ -1106,7 +1144,7 @@ export class AudioEngine {
       if (dest) {
         const velocity = this._stepVelocity(srcData, this.stepIndex);
         const src = this.ctx!.createBufferSource();
-        src.buffer = track.sample;
+        src.buffer = (track.reverse ? this._reversedBufferFor(this.ctx!, track) : null) ?? track.sample;
         src.playbackRate.value = track.playbackRate || 1;
         const gain = this.ctx!.createGain();
         gain.gain.value = velocity;
@@ -1284,7 +1322,7 @@ export class AudioEngine {
           if (track.sample && srcData.pattern[step]) {
             const velocity = this._stepVelocity(srcData, step);
             const src = offline.createBufferSource();
-            src.buffer = track.sample;
+            src.buffer = (track.reverse ? this._reversedBufferFor(offline, track) : null) ?? track.sample;
             src.playbackRate.value = track.playbackRate || 1;
             const gain = offline.createGain();
             gain.gain.value = velocity;
@@ -1409,6 +1447,7 @@ export class AudioEngine {
         sampleStart: t.sampleStart,
         sampleEnd: Number.isFinite(t.sampleEnd) ? t.sampleEnd : undefined,
         playbackRate: t.playbackRate,
+        reverse: t.reverse,
         volume: t.volume,
         mute: t.mute,
         solo: t.solo,
@@ -1535,11 +1574,13 @@ export class AudioEngine {
       // Restore sample data (decode base64 -> AudioBuffer)
       track.sample = null;
       track.sampleData = null;
+      track.reversedBuffer = null; // stale once the sample is restored
       track.sampleStart = typeof saved.sampleStart === 'number' ? saved.sampleStart : 0;
       track.sampleEnd = typeof saved.sampleEnd === 'number' ? saved.sampleEnd : Infinity;
       track.playbackRate = typeof saved.playbackRate === 'number' && saved.playbackRate > 0
         ? Math.max(0.25, Math.min(4, saved.playbackRate))
         : 1;
+      track.reverse = !!saved.reverse; // absent on old saves -> forward
       if (saved.sampleData) {
         try {
           const data = this._base64ToArrayBuffer(saved.sampleData);
@@ -1585,6 +1626,8 @@ export class AudioEngine {
       t.sampleStart = 0;
       t.sampleEnd = Infinity;
       t.playbackRate = 1;
+      t.reverse = false;
+      t.reversedBuffer = null;
       t.volume = 1;
       t.mute = false;
       t.solo = false;

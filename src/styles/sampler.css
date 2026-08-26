@@ -80,6 +80,11 @@
 .sampler-file.error { color: #E8A89A; text-shadow: 0 0 6px rgba(176, 88, 78, 0.7); }
 
 .sampler-actions { display: flex; gap: 8px; }
+.sampler-actions .sampler-rev { min-width: 0; }
+.sampler-actions .sampler-rev.disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Reversed playback state: accent outline around the waveform. */
+.sampler-wave.reversed { box-shadow: inset 0 0 0 2px rgba(217, 155, 127, 0.45); }
 
 /* --- Pitch (playback rate) --- */
 .sampler-pitch {

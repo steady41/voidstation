@@ -118,6 +118,8 @@ export interface Track extends MixerChannel {
   sampleStart: number; // trim: start offset in seconds (0 = from the top)
   sampleEnd: number;   // trim: end offset in seconds (Infinity = to the tail)
   playbackRate: number; // sample pitch as a rate multiplier (1 = original, 2 = +12 st)
+  reverse: boolean; // play the trimmed window backwards (trim measured from the tail)
+  reversedBuffer: AudioBuffer | null; // internal reversed copy of the sample (cache)
   gain: GainNode | null;
   panner: StereoPannerNode | null;
   effects: TrackEffect[]; // per-track insert chain (order matters)
@@ -140,6 +142,7 @@ export interface TrackSettings {
   sampleStart?: number; // trim (optional so older saves still load)
   sampleEnd?: number;
   playbackRate?: number; // optional so older saves still load
+  reverse?: boolean; // optional so older saves still load
   volume: number;
   mute: boolean;
   solo: boolean;

@@ -237,3 +237,44 @@ test('sample pitch clamps to -24..+12 semitones and round-trips', () => {
   e.setSamplePitch(0, 3.6); // rounded to whole semitones
   assert.equal(e.tracks[0].playbackRate, Math.pow(2, 4 / 12));
 });
+
+test('setSampleReverse round-trips through serialize/deserialize', async () => {
+  const e = fresh();
+  e.setSampleReverse(2, true);
+  assert.equal(e.tracks[2].reverse, true);
+  // Toggling again flips back and keeps the flag in sync.
+  e.setSampleReverse(2, false);
+  assert.equal(e.tracks[2].reverse, false);
+  e.setSampleReverse(2, true);
+
+  const state = JSON.parse(JSON.stringify(e.serialize())); // as over localStorage
+  assert.equal(state.tracks[2].reverse, true);
+  const e2 = fresh();
+  await e2.deserialize(state);
+  assert.equal(e2.tracks[2].reverse, true);
+});
+
+test('legacy save without reverse defaults to false', async () => {
+  const e = fresh();
+  await e.deserialize({
+    version: 2,
+    bpm: 120,
+    tracks: [],
+    currentPatternIndex: 0,
+    playlist: [],
+    patterns: [{ name: 'P', tracks: [] }],
+  });
+  assert.equal(e.tracks[0].reverse, false);
+});
+
+test('_sampleBounds swaps the trim window under reverse', () => {
+  const e = fresh();
+  // Stub sample: _sampleBounds only reads track.sample?.duration.
+  e.tracks[0].sample = { duration: 10 };
+  e.setSampleTrim(0, 1, 3);
+  assert.deepEqual(e._sampleBounds(e.tracks[0]), { start: 1, end: 3 });
+
+  e.setSampleReverse(0, true);
+  // Same trim measured from the tail of the audio.
+  assert.deepEqual(e._sampleBounds(e.tracks[0]), { start: 7, end: 9 });
+});
