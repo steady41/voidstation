@@ -9,6 +9,15 @@ const STEPS = 16;
 // Velocity levels, cycled by right-click / SHIFT+click. 1.0 = full accent.
 const VELOCITIES = [1, 0.7, 0.45];
 
+// Per-row tools (rendered after the pads): clear, shift left/right,
+// re-roll accents. All wrap a single history transaction.
+const ROW_TOOLS: { label: string; title: string; run: (e: AudioEngine, t: number) => void }[] = [
+  { label: '×', title: 'Clear this row', run: (e, t) => e.clearTrackPattern(t) },
+  { label: '◀', title: 'Shift row left', run: (e, t) => e.shiftTrackPattern(t, -1) },
+  { label: '▶', title: 'Shift row right', run: (e, t) => e.shiftTrackPattern(t, 1) },
+  { label: '%', title: 'Re-roll accents (humanize)', run: (e, t) => e.randomizeTrackAccents(t) },
+];
+
 export class StepSequencer {
   private engine: AudioEngine;
   private body: HTMLElement;
@@ -107,6 +116,25 @@ export class StepSequencer {
         this.pads[ti][s] = pad;
         row.appendChild(pad);
       }
+
+      // Row tools: clear / shift / humanize (see ROW_TOOLS).
+      const tools = document.createElement('span');
+      tools.className = 'seq-tools';
+      ROW_TOOLS.forEach((tool) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'seq-tool';
+        btn.textContent = tool.label;
+        btn.title = `${tool.title} (${TRACK_NAMES[ti] ?? track.name})`;
+        btn.addEventListener('click', () => {
+          this.engine.beginHistory();
+          tool.run(this.engine, ti);
+          this.engine.commitHistory();
+        });
+        tools.appendChild(btn);
+      });
+      row.appendChild(tools);
+
       this.grid!.appendChild(row);
     });
 

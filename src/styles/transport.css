@@ -65,6 +65,37 @@
   text-align: center;
 }
 
+/* --- Swing (groove) --- */
+.hw-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 90px;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #050B10, #1B2A34);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+  outline: none;
+  cursor: pointer;
+}
+.hw-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid #050B10;
+  background: linear-gradient(180deg, var(--accent-bright), var(--accent) 60%, #7A4E42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.hw-slider::-moz-range-thumb {
+  width: 12px;
+  height: 18px;
+  border-radius: 3px;
+  border: 1px solid #050B10;
+  background: linear-gradient(180deg, var(--accent-bright), var(--accent) 60%, #7A4E42);
+}
+.hw-swing-group .hw-readout { width: 44px; height: 22px; font-size: 11px; }
+
 .hw-pattern-group .hw-readout { min-width: 120px; height: 22px; font-size: 11px; }
 
 .hw-status-group { margin-left: auto; }
