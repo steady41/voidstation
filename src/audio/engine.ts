@@ -41,11 +41,11 @@ export class AudioEngine {
   // Tracks: each track has sample, gain, panner, insert fx chain, pattern
   // (16 steps), pianoGrid (24x16), mute/solo/volume/pan.
   tracks: Track[] = [
-    { name: 'Kick',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sine', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Snare',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'noise', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Bass',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sawtooth', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Synth',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'square', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
-    { name: 'Pads',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'triangle', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Kick',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sine', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Snare',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'noise', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Bass',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'sawtooth', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Synth',  sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'square', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
+    { name: 'Pads',   sample: null, sampleData: null, sampleName: null, sampleStart: 0, sampleEnd: Infinity, playbackRate: 1, gain: null, panner: null, effects: [], fxIn: null, fxOut: null, fxNodes: [], pattern: new Array(16).fill(false), pianoGrid: this._createPianoGrid(), velocity: new Array(16).fill(1), volume: 1.0, mute: false, solo: false, synthType: 'triangle', adsr: { attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.1 }, pan: 0, noiseBuffer: null },
   ];
   trackCount = 5;
   _activeTrackCount = 5;
@@ -320,6 +320,90 @@ export class AudioEngine {
     this._buildSynthVoice(ctx, track, dest, midiNote, ctxTime, duration, velocity);
   }
 
+  // --- Live held voices (note-on / note-off, keyboard & MIDI controllers) ---
+
+  private _liveVoices = new Map<string, { source: OscillatorNode | AudioBufferSourceNode; env: GainNode }>();
+
+  // Start a sustained voice on a track. Safe to call from user-gesture
+  // handlers (creates the context lazily). A retrigger of the same
+  // track+note hard-stops the previous voice.
+  noteOn(trackIndex: number, midiNote: number, velocity = 1) {
+    const ctx = this.ensureContext();
+    const track = this.tracks[trackIndex];
+    const dest = this._voiceDest(track);
+    if (!ctx || !track || !dest) return;
+    const key = `${trackIndex}:${midiNote}`;
+    const prev = this._liveVoices.get(key);
+    if (prev) {
+      try { prev.source.stop(); } catch { /* already stopped */ }
+      this._liveVoices.delete(key);
+    }
+
+    const time = ctx.currentTime;
+    const adsr: AdsrParams = track.adsr;
+    const peak = 0.25 * Math.max(0, Math.min(1, velocity));
+
+    let source: OscillatorNode | AudioBufferSourceNode;
+    if (track.synthType === 'noise') {
+      if (!track.noiseBuffer) {
+        const len = Math.round(ctx.sampleRate * 2);
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+        track.noiseBuffer = buf;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = track.noiseBuffer;
+      src.loop = true;
+      source = src;
+    } else {
+      const osc = ctx.createOscillator();
+      osc.type = track.synthType;
+      osc.frequency.setValueAtTime(this.midiToFreq(midiNote), time);
+      source = osc;
+    }
+
+    // Attack -> decay -> hold at sustain. Release happens in noteOff().
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(peak, time + Math.max(0.001, adsr.attack));
+    env.gain.linearRampToValueAtTime(peak * adsr.sustain, time + Math.max(0.001, adsr.attack) + Math.max(0.001, adsr.decay));
+
+    source.connect(env);
+    env.connect(dest);
+    source.start(time);
+    this._liveVoices.set(key, { source, env });
+  }
+
+  // Release the sustained voice for a track+note (no-op when not held).
+  noteOff(trackIndex: number, midiNote: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const key = `${trackIndex}:${midiNote}`;
+    const voice = this._liveVoices.get(key);
+    if (!voice) return;
+    this._liveVoices.delete(key);
+
+    const rel = Math.max(0.02, this.tracks[trackIndex]?.adsr.release ?? 0.1);
+    const t = ctx.currentTime;
+    try { voice.env.gain.cancelScheduledValues(t); } catch { /* older API */ }
+    voice.env.gain.setValueAtTime(Math.max(0.0001, voice.env.gain.value), t);
+    voice.env.gain.exponentialRampToValueAtTime(0.0001, t + rel);
+    try { voice.source.stop(t + rel + 0.05); } catch { /* already stopped */ }
+  }
+
+  // Hard-stop every live voice (transport stop).
+  private _killAllLiveVoices() {
+    this._liveVoices.forEach((v) => {
+      try { v.source.stop(); } catch { /* already stopped */ }
+    });
+    this._liveVoices.clear();
+  }
+
+  get liveVoiceCount(): number {
+    return this._liveVoices.size;
+  }
+
   // Build a synth voice (oscillator / noise + ADSR envelope) in the given
   // context and connect it to destGain. Shared by live playback and the
   // offline renderer so exported audio matches what's heard. `velocity`
@@ -493,6 +577,7 @@ export class AudioEngine {
     track.name = file.name.replace(/\.[^.]+$/, '');
     track.sampleStart = 0;     // fresh trim = whole file
     track.sampleEnd = Infinity;
+    track.playbackRate = 1;    // fresh pitch = original
     this._notifyPatternChange();
     return buffer;
   }
@@ -514,6 +599,23 @@ export class AudioEngine {
     const dur = track.sample.duration;
     track.sampleStart = Math.max(0, Math.min(start, dur - 0.001));
     track.sampleEnd = Math.max(track.sampleStart + 0.001, Math.min(end, dur));
+  }
+
+  // --- Sample pitch (tape-style playback rate) ---
+
+  // Set the sample pitch in semitones (-24..+12). Stored as a rate multiplier
+  // (2^(st/12)); a fresh sample load resets it to the original pitch.
+  setSamplePitch(trackIndex: number, semitones: number) {
+    const track = this.tracks[trackIndex];
+    if (!track) return;
+    const st = Math.max(-24, Math.min(12, Math.round(semitones)));
+    track.playbackRate = Math.pow(2, st / 12);
+  }
+
+  // Current pitch offset in whole semitones (inverse of setSamplePitch).
+  samplePitchSemis(trackIndex: number): number {
+    const rate = this.tracks[trackIndex]?.playbackRate ?? 1;
+    return Math.round(12 * Math.log2(Math.max(0.01, rate)));
   }
 
   // Remove the loaded sample (and trim) from a track.
@@ -909,6 +1011,38 @@ export class AudioEngine {
     this._notifyPatternChange();
   }
 
+  // --- Pattern clipboard (in-memory only, not part of save/export) ---
+
+  private _patternClipboard: PatternTrackData[] | null = null;
+
+  canPastePattern(): boolean {
+    return this._patternClipboard !== null;
+  }
+
+  copyPattern() {
+    const pat = this.patterns[this.currentPatternIndex];
+    if (pat) this._patternClipboard = JSON.parse(JSON.stringify(pat.tracks));
+  }
+
+  // Overwrite the current pattern with the clipboard. Writes element-wise so
+  // live track references stay linked to the active pattern's arrays.
+  pastePattern(): boolean {
+    const clip = this._patternClipboard;
+    const cur = this.patterns[this.currentPatternIndex];
+    if (!clip || !cur) return false;
+    cur.tracks.forEach((t, i) => {
+      const src = clip[i];
+      if (!src) return;
+      t.pattern.splice(0, 16, ...src.pattern);
+      t.velocity.splice(0, 16, ...src.velocity);
+      for (let p = 0; p < 24; p++) {
+        t.pianoGrid[p].splice(0, 16, ...(src.pianoGrid?.[p] ?? new Array(16).fill(0)));
+      }
+    });
+    this._notifyPatternChange();
+    return true;
+  }
+
   // Play a single sample on a track immediately (for preview)
   playSample(trackIndex: number, offset = 0) {
     const ctx = this.ensureContext();
@@ -918,6 +1052,7 @@ export class AudioEngine {
     if (!track || !track.sample || !dest) return;
     const src = ctx.createBufferSource();
     src.buffer = track.sample;
+    src.playbackRate.value = track.playbackRate || 1;
     src.connect(dest);
     const { start, end } = this._sampleBounds(track);
     const begin = Math.min(Math.max(offset, start), end);
@@ -972,6 +1107,7 @@ export class AudioEngine {
         const velocity = this._stepVelocity(srcData, this.stepIndex);
         const src = this.ctx!.createBufferSource();
         src.buffer = track.sample;
+        src.playbackRate.value = track.playbackRate || 1;
         const gain = this.ctx!.createGain();
         gain.gain.value = velocity;
         src.connect(gain);
@@ -1046,16 +1182,38 @@ export class AudioEngine {
     this._notifyStateChange();
   }
 
-  // Stop everything (transport + any one-shots)
+  // Stop everything (transport + any one-shots and live held voices)
   stop() {
     this.stopTransport();
+    this._killAllLiveVoices();
+  }
+
+  // Whether a track plays anything in the region offlineRender() covers
+  // (loop region / playlist / active pattern). Used to skip silent stems.
+  trackHasContent(trackIndex: number): boolean {
+    const track = this.tracks[trackIndex];
+    if (!track) return false;
+    const hasPlaylist = this.playlist.length > 0;
+    const barOffset = hasPlaylist && this.loopEnabled ? this.loopStart : 0;
+    const barCount = hasPlaylist
+      ? (this.loopEnabled ? this._effectiveLoopEnd() - this.loopStart : this.playlist.length)
+      : 1;
+    for (let barIdx = 0; barIdx < barCount; barIdx++) {
+      const src = this._stepSourceForBar(trackIndex, barOffset + barIdx);
+      if (!src) continue;
+      if (track.sample && src.pattern.some(Boolean)) return true;
+      if (src.pianoGrid?.some((row) => row.some((v) => v > 0))) return true;
+    }
+    return false;
   }
 
   // Render the current loop region (or the active pattern when the playlist
   // is empty) to an AudioBuffer using an OfflineAudioContext. Mirrors the
   // live node chain: ADSR synth voices / sample buffer sources -> track
   // faders (volume + mute/solo) -> master. Renders faster than real time.
-  async offlineRender(): Promise<AudioBuffer> {
+  // Pass `onlyTrack` to render a single track's stem (others are skipped,
+  // not just muted, so their fx chains never run).
+  async offlineRender(onlyTrack?: number): Promise<AudioBuffer> {
     this._updateStepDuration();
     const sampleRate = this.ctx?.sampleRate || 44100;
     const hasPlaylist = this.playlist.length > 0;
@@ -1115,6 +1273,7 @@ export class AudioEngine {
       for (let step = 0; step < this.stepsPerBar; step++) {
         const time = (barIdx * this.stepsPerBar + step) * this.stepDuration + this._swingOffset(step);
         this.tracks.forEach((track, ti) => {
+          if (onlyTrack !== undefined && ti !== onlyTrack) return; // stem render: skip other tracks entirely
           const gain = trackGains[ti];
           if (!gain || gain.gain.value <= 0) return; // muted / soloed-out / zero volume
           const dest = trackIns[ti];
@@ -1126,6 +1285,7 @@ export class AudioEngine {
             const velocity = this._stepVelocity(srcData, step);
             const src = offline.createBufferSource();
             src.buffer = track.sample;
+            src.playbackRate.value = track.playbackRate || 1;
             const gain = offline.createGain();
             gain.gain.value = velocity;
             src.connect(gain);
@@ -1248,6 +1408,7 @@ export class AudioEngine {
         sampleData: t.sampleData ? this._arrayBufferToBase64(t.sampleData) : null,
         sampleStart: t.sampleStart,
         sampleEnd: Number.isFinite(t.sampleEnd) ? t.sampleEnd : undefined,
+        playbackRate: t.playbackRate,
         volume: t.volume,
         mute: t.mute,
         solo: t.solo,
@@ -1376,6 +1537,9 @@ export class AudioEngine {
       track.sampleData = null;
       track.sampleStart = typeof saved.sampleStart === 'number' ? saved.sampleStart : 0;
       track.sampleEnd = typeof saved.sampleEnd === 'number' ? saved.sampleEnd : Infinity;
+      track.playbackRate = typeof saved.playbackRate === 'number' && saved.playbackRate > 0
+        ? Math.max(0.25, Math.min(4, saved.playbackRate))
+        : 1;
       if (saved.sampleData) {
         try {
           const data = this._base64ToArrayBuffer(saved.sampleData);
@@ -1420,6 +1584,7 @@ export class AudioEngine {
       t.sampleName = null;
       t.sampleStart = 0;
       t.sampleEnd = Infinity;
+      t.playbackRate = 1;
       t.volume = 1;
       t.mute = false;
       t.solo = false;

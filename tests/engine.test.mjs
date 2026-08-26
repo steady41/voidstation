@@ -162,5 +162,78 @@ test('deserialize tolerates legacy saves without new fields', async () => {
   assert.equal(e.swing, 0);
   assert.equal(e.masterVolume, 0.8);
   assert.equal(e.limiterEnabled, false);
+  assert.equal(e.tracks[0].playbackRate, 1);
   assert.equal(e.bpm, 100);
+});
+
+test('pattern clipboard copies and overwrites the active pattern in place', () => {
+  const e = fresh();
+  assert.equal(e.canPastePattern(), false);
+
+  // Build distinctive content on the current (empty) pattern.
+  e.toggleStep(0, 4);
+  e.setStepVelocity(0, 4, 0.7);
+  e.tracks[0].pianoGrid[10][2] = 3;
+  e.copyPattern();
+
+  // Wipe the same pattern completely.
+  e.clearTrackPattern(0);
+  e.tracks[0].velocity.fill(1);
+  e.tracks[0].pianoGrid.forEach((row) => row.fill(0));
+  assert.equal(e.trackHasContent(0), false);
+
+  // Paste restores everything, writing through the live references.
+  e.pastePattern();
+  assert.equal(e.tracks[0].pattern[4], true);
+  assert.equal(e.tracks[0].velocity[4], 0.7);
+  assert.equal(e.tracks[0].pianoGrid[10][2], 3);
+  assert.equal(e.patterns[e.currentPatternIndex].tracks[0].pianoGrid[10][2], 3);
+
+  // Clipboard survives switching; paste lands on whatever pattern is active.
+  e.addPattern(); // P2 = copy of P1, now current
+  e.clearTrackPattern(0);
+  e.tracks[0].pianoGrid.forEach((row) => row.fill(0));
+  e.pastePattern();
+  assert.equal(e.tracks[0].pattern[4], true);
+});
+
+test('trackHasContent reflects pattern/grid/sample activity', () => {
+  const e = fresh();
+  // The step layer only sounds when a sample is loaded — stub one in.
+  e.tracks[0].sample = { duration: 1 };
+  assert.equal(e.trackHasContent(0), false);
+  e.toggleStep(0, 0);
+  assert.equal(e.trackHasContent(0), true);
+  assert.equal(e.trackHasContent(1), false);
+
+  // Piano grid activity counts too.
+  const e2 = fresh();
+  e2.tracks[3].pianoGrid[5][7] = 2;
+  assert.equal(e2.trackHasContent(3), true);
+
+  // Step on P2 but only empty P1 arranged -> silent in the region.
+  const e3 = fresh();
+  e3.addPattern();          // creates P2 as a copy, P2 is current
+  e3.clearTrackPattern(0);  // make sure P2 is actually empty
+  e3.tracks[0].sample = { duration: 1 };
+  e3.toggleStep(0, 0);
+  e3.switchPattern(0);
+  e3.setPlaylistCell(0, 0); // arrange the still-empty P1
+  assert.equal(e3.trackHasContent(0), false);
+});
+
+test('sample pitch clamps to -24..+12 semitones and round-trips', () => {
+  const e = fresh();
+  e.setSamplePitch(0, 12);
+  assert.ok(Math.abs(e.tracks[0].playbackRate - 2) < 1e-9);
+  assert.equal(e.samplePitchSemis(0), 12);
+
+  e.setSamplePitch(0, -24);
+  assert.ok(Math.abs(e.tracks[0].playbackRate - 0.25) < 1e-9);
+
+  e.setSamplePitch(0, 99); // clamped high
+  assert.equal(e.samplePitchSemis(0), 12);
+
+  e.setSamplePitch(0, 3.6); // rounded to whole semitones
+  assert.equal(e.tracks[0].playbackRate, Math.pow(2, 4 / 12));
 });
