@@ -34,6 +34,7 @@ export class AudioEngine {
   // Transport state
   transportTime = 0;          // current position in seconds
   nextStepTime = 0;           // when next step is due
+  private _transportStartTime = 0; // ctx time of step 0 (recording quantize anchor)
   schedulerInterval: number | null = null;   // setInterval handle
   lookahead = 0.1;            // schedule 100ms ahead
   scheduleInterval = 25;      // scheduler tick every 25ms
@@ -72,6 +73,12 @@ export class AudioEngine {
   // not a project edit: the transport toggle does NOT commit a history entry
   // (still persisted so the user's preference survives a reload).
   metronome = false;
+
+  // Note recording: while armed AND the transport plays, live noteOn/noteOff
+  // pairs (computer keyboard or MIDI) are quantized into the current
+  // pattern's piano grid. The whole take is ONE undo transaction.
+  isRecording = false;
+  private _recPending = new Map<string, { startFrac: number; velocity: number }>();
 
   // Groove: swing amount 0..1. Odd 16th steps are delayed by up to 1/3 of a
   // step (1.0 = full triplet feel). Applied live AND in the offline render.
@@ -373,6 +380,11 @@ export class AudioEngine {
     env.connect(dest);
     source.start(time);
     this._liveVoices.set(key, { source, env });
+
+    // Recording: remember where this held note started.
+    if (this.isRecording && this.isPlaying) {
+      this._recPending.set(key, { startFrac: this._liveStepFraction(), velocity });
+    }
   }
 
   // Release the sustained voice for a track+note (no-op when not held).
@@ -382,6 +394,15 @@ export class AudioEngine {
     const key = `${trackIndex}:${midiNote}`;
     const voice = this._liveVoices.get(key);
     if (!voice) return;
+
+    // Recording: quantize the completed note into the grid.
+    const rec = this._recPending.get(key);
+    if (rec) {
+      this._recPending.delete(key);
+      if (this.isRecording && this.isPlaying) {
+        this.captureNoteLive(trackIndex, midiNote, rec.startFrac, this._liveStepFraction(), rec.velocity);
+      }
+    }
     this._liveVoices.delete(key);
 
     const rel = Math.max(0.02, this.tracks[trackIndex]?.adsr.release ?? 0.1);
@@ -459,6 +480,55 @@ export class AudioEngine {
 
     source.start(time);
     source.stop(releaseEnd + 0.05);
+  }
+
+  // --- Note recording (live input -> piano grid, quantized) ---
+
+  toggleRecording() {
+    if (this.isRecording) this._stopRecording();
+    else this._startRecording();
+  }
+
+  private _startRecording() {
+    if (this.isRecording) return;
+    // One transaction for the whole take: commitHistory() discards it when
+    // nothing was captured, so arming alone never pollutes the undo stack.
+    this.beginHistory();
+    this.isRecording = true;
+    this._recPending.clear();
+    this._notifyStateChange();
+  }
+
+  private _stopRecording() {
+    if (!this.isRecording) return;
+    this.isRecording = false;
+    this._recPending.clear();
+    this.commitHistory(); // no-op when the take captured nothing
+    this._notifyStateChange();
+  }
+
+  // Live position in fractional steps since the transport started (>= 0).
+  private _liveStepFraction(): number {
+    if (!this.ctx || !this.isPlaying || this.stepDuration <= 0) return NaN;
+    return Math.max(0, (this.ctx.currentTime - this._transportStartTime) / this.stepDuration);
+  }
+
+  // Write one quantized note into the current pattern's piano grid.
+  // Returns true when a cell was written. Exposed for tests; called from
+  // noteOff() while recording.
+  captureNoteLive(trackIndex: number, midi: number, startFrac: number, endFrac: number, velocity = 1): boolean {
+    if (!Number.isFinite(startFrac) || !Number.isFinite(endFrac)) return false;
+    const pitch = 71 - midi;
+    if (pitch < 0 || pitch > 23) return false;
+    const track = this.patterns[this.currentPatternIndex]?.tracks[trackIndex];
+    if (!track) return false;
+
+    const step = ((Math.round(startFrac) % 16) + 16) % 16;
+    const length = Math.max(1, Math.min(16, Math.round(endFrac) - Math.round(startFrac)));
+    track.pianoGrid[pitch][step] = length;
+    track.velocity[step] = Math.max(0.05, Math.min(1, velocity));
+    this._notifyPatternChange();
+    return true;
   }
 
   get hasSample() {
@@ -1203,12 +1273,14 @@ export class AudioEngine {
     this.stepIndex = 0;
     this.totalSteps = 0;
     this.nextStepTime = ctx.currentTime + 0.005; // tiny offset
+    this._transportStartTime = this.nextStepTime;
     this._notifyStateChange();
     // Scheduler loop
     this.schedulerInterval = setInterval(() => this._schedulerTick(), this.scheduleInterval);
   }
 
   stopTransport() {
+    if (this.isRecording) this._stopRecording(); // commits the take
     this.isPlaying = false;
     if (this.schedulerInterval) {
       clearInterval(this.schedulerInterval);
